@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>WeConnect Chat</title>
+
+<!-- Fonts -->
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+
+<style>
+* {
+    box-sizing: border-box;
+    font-family: 'Inter', sans-serif;
+}
+
+body {
+    margin: 0;
+    height: 100vh;
+    background: linear-gradient(135deg, #667eea, #764ba2);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+}
+
+/* LOGIN PAGE */
+#username-page {
+    background: #fff;
+    width: 360px;
+    padding: 30px;
+    border-radius: 12px;
+    box-shadow: 0 20px 40px rgba(0,0,0,0.2);
+    text-align: center;
+}
+
+#username-page h2 {
+    margin-bottom: 20px;
+}
+
+#username-page input {
+    width: 100%;
+    padding: 12px;
+    margin-bottom: 15px;
+    border-radius: 8px;
+    border: 1px solid #ccc;
+}
+
+#username-page button {
+    width: 100%;
+    padding: 12px;
+    border: none;
+    border-radius: 8px;
+    background: #667eea;
+    color: #fff;
+    font-size: 15px;
+    cursor: pointer;
+}
+
+/* CHAT PAGE */
+#chat-page {
+    width: 420px;
+    height: 600px;
+    background: #fff;
+    border-radius: 14px;
+    box-shadow: 0 20px 40px rgba(0,0,0,0.25);
+    display: flex;
+    flex-direction: column;
+}
+
+.chat-header {
+    background: #667eea;
+    color: #fff;
+    padding: 15px;
+    border-radius: 14px 14px 0 0;
+    text-align: center;
+    font-weight: 600;
+}
+
+.messages {
+    flex: 1;
+    padding: 15px;
+    overflow-y: auto;
+    background: #f4f6fb;
+}
+
+.message {
+    margin-bottom: 10px;
+    display: flex;
+}
+
+.message.self {
+    justify-content: flex-end;
+}
+
+.bubble {
+    max-width: 70%;
+    padding: 10px 14px;
+    border-radius: 16px;
+    font-size: 14px;
+}
+
+.self .bubble {
+    background: #667eea;
+    color: #fff;
+    border-bottom-right-radius: 4px;
+}
+
+.other .bubble {
+    background: #e4e7ff;
+    color: #333;
+    border-bottom-left-radius: 4px;
+}
+
+.event {
+    text-align: center;
+    font-size: 12px;
+    color: #777;
+    margin: 10px 0;
+}
+
+.chat-input {
+    display: flex;
+    padding: 12px;
+    border-top: 1px solid #ddd;
+}
+
+.chat-input input {
+    flex: 1;
+    padding: 10px;
+    border-radius: 20px;
+    border: 1px solid #ccc;
+    outline: none;
+}
+
+.chat-input button {
+    margin-left: 10px;
+    padding: 10px 18px;
+    border-radius: 20px;
+    border: none;
+    background: #667eea;
+    color: #fff;
+    cursor: pointer;
+}
+
+.hidden {
+    display: none;
+}
+</style>
+</head>
+
+<body>
+
+<!-- LOGIN -->
+<div id="username-page">
+    <h2>Welcome to WeConnect 💬</h2>
+    <input type="text" id="name" placeholder="Enter username">
+    <button onclick="connect()">Start Chat</button>
+</div>
+
+<!-- CHAT -->
+<div id="chat-page" class="hidden">
+    <div class="chat-header">WeConnect</div>
+    <div id="messageArea" class="messages"></div>
+
+    <div class="chat-input">
+        <input type="text" id="message" placeholder="Type a message..." onkeydown="handleEnter(event)">
+        <button onclick="sendMessage()">Send</button>
+    </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/sockjs-client/1.1.4/sockjs.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/stomp.js/2.3.3/stomp.min.js"></script>
+
+<script>
+let stompClient = null;
+let username = null;
+
+const usernamePage = document.getElementById("username-page");
+const chatPage = document.getElementById("chat-page");
+const messageArea = document.getElementById("messageArea");
+const messageInput = document.getElementById("message");
+
+function connect() {
+    username = document.getElementById("name").value.trim();
+    if (!username) return;
+
+    usernamePage.classList.add("hidden");
+    chatPage.classList.remove("hidden");
+
+    const socket = new SockJS("/ws");
+    stompClient = Stomp.over(socket);
+
+    stompClient.connect({}, onConnected);
+}
+
+function onConnected() {
+    stompClient.subscribe("/topic/public", onMessageReceived);
+
+    stompClient.send("/app/chat.addUser", {}, JSON.stringify({
+        sender: username,
+        type: "JOIN"
+    }));
+}
+
+function sendMessage() {
+    const msg = messageInput.value.trim();
+    if (!msg) return;
+
+    stompClient.send("/app/chat.sendMessage", {}, JSON.stringify({
+        sender: username,
+        content: msg,
+        type: "CHAT"
+    }));
+
+    messageInput.value = "";
+}
+
+function handleEnter(event) {
+    if (event.key === "Enter") sendMessage();
+}
+
+function onMessageReceived(payload) {
+    const message = JSON.parse(payload.body);
+
+    if (message.type === "JOIN" || message.type === "LEAVE") {
+        const div = document.createElement("div");
+        div.className = "event";
+        div.textContent = message.sender + 
+            (message.type === "JOIN" ? " joined" : " left");
+        messageArea.appendChild(div);
+        return;
+    }
+
+    const msgDiv = document.createElement("div");
+    msgDiv.className = "message " + 
+        (message.sender === username ? "self" : "other");
+
+    const bubble = document.createElement("div");
+    bubble.className = "bubble";
+    bubble.textContent = message.sender + ": " + message.content;
+
+    msgDiv.appendChild(bubble);
+    messageArea.appendChild(msgDiv);
+    messageArea.scrollTop = messageArea.scrollHeight;
+}
+</script>
+
+</body>
+</html>
